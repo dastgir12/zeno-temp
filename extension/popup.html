@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="popup.css" />
+    <title>Connect to Xeno</title>
+  </head>
+  <body>
+    <header>
+      <h1>Xeno Account Connector</h1>
+      <p class="sub">Connects <strong>your own</strong> signed-in account. Cookies are read only when you press Connect or Refresh.</p>
+    </header>
+
+    <div id="targets"></div>
+
+    <template id="target-tpl">
+      <section class="target" data-target>
+        <div class="row head">
+          <h2 data-label></h2>
+          <span class="status" data-status>Not connected</span>
+        </div>
+
+        <label>Backend URL
+          <input type="url" data-base placeholder="https://api.xeno.example" />
+        </label>
+        <label>API key
+          <input type="password" data-key placeholder="xeno_live_…" autocomplete="off" />
+        </label>
+        <label class="path-row" data-path-row>Connect path
+          <input type="text" data-path placeholder="/v1/accounts" />
+        </label>
+
+        <label class="check" data-resync-row>
+          <input type="checkbox" data-resync /> Keep this session fresh automatically
+        </label>
+
+        <div class="row actions">
+          <button data-connect class="primary">Connect this account</button>
+          <button data-refresh hidden>Refresh now</button>
+        </div>
+        <p class="msg" data-msg></p>
+      </section>
+    </template>
+
+    <footer>
+      <p>Reads your cookies for the sites above; sends them only to the backend URL you enter. No device or browser fingerprinting.</p>
+    </footer>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

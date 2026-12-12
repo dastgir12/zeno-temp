@@ -1,0 +1,13 @@
+rules_version = '2';
+
+// Xeno has no client-side Firebase access. Every read and write goes through
+// the API server using the Admin SDK, which bypasses these rules. Denying
+// everything here means a leaked web API key or project id exposes nothing.
+// See docs/decisions/0003-no-client-firestore-access.md.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

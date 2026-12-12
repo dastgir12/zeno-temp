@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "Xeno Account Connector",
+  "version": "0.1.0",
+  "description": "Connect your own X (and LinkedIn) account to Xeno by collecting your session cookies. Reads cookies only when you click Connect, or to keep a connected session fresh.",
+  "permissions": ["cookies", "storage"],
+  "host_permissions": [
+    "https://x.com/*",
+    "https://twitter.com/*",
+    "https://www.linkedin.com/*",
+    "https://linkedin.com/*",
+    "https://34-56-68-142.sslip.io/*",
+    "http://localhost:3000/*",
+    "http://localhost:3002/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://34-56-68-142.sslip.io/console/*",
+        "http://localhost:3002/console/*",
+        "http://localhost:3000/*"
+      ],
+      "js": ["bridge.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_popup": "popup.html", "default_title": "Connect to Xeno" }
+}

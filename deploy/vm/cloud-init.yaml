@@ -1,0 +1,147 @@
+#cloud-config
+# Container-Optimized OS boot config for the Xeno VM. Runs two containers
+# on a private Docker network: the API, and Caddy terminating HTTPS with a
+# Let's Encrypt certificate for the instance's sslip.io name.
+#
+# Deploys need no SSH: the image tag lives in instance metadata
+# (xeno-image) and a watcher long-polls the metadata server for changes,
+# then re-runs update.sh. COS re-runs this cloud-init on every boot.
+#
+# COS mounts /var noexec, so every script is invoked through /bin/bash.
+
+write_files:
+  - path: /var/lib/xeno/update.sh
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      # Pull the image named in instance metadata and recreate the API container.
+      set -euo pipefail
+      MD=http://metadata.google.internal/computeMetadata/v1/instance/attributes
+      IMAGE=$(curl -sf -H 'Metadata-Flavor: Google' "$MD/xeno-image")
+      PUBLIC_HOST=$(curl -sf -H 'Metadata-Flavor: Google' "$MD/xeno-host")
+      GSM_SECRETS=$(curl -sf -H 'Metadata-Flavor: Google' "$MD/xeno-gsm-secrets" || true)
+      GOOGLE_CLIENT_ID=$(curl -sf -H 'Metadata-Flavor: Google' "$MD/xeno-google-client-id" || true)
+      PROXY_MODE=$(curl -sf -H 'Metadata-Flavor: Google' "$MD/xeno-proxy-mode" || true)
+      PROXY_MODE=${PROXY_MODE:-residential}
+      # Default daily DM send window as "HH:MM-HH:MM" in each account's local time; equal start and end means always open.
+      DM_WINDOW=$(curl -sf -H 'Metadata-Flavor: Google' "$MD/xeno-dm-window" || true)
+      DM_WINDOW=${DM_WINDOW:-08:00-22:00}
+      DM_WINDOW_START=${DM_WINDOW%-*}
+      DM_WINDOW_END=${DM_WINDOW#*-}
+      # Official X API app for tweet posting (secret travels via GSM_SECRETS).
+      X_OAUTH_CLIENT_ID=$(curl -sf -H 'Metadata-Flavor: Google' "$MD/xeno-x-oauth-client-id" || true)
+      X_OAUTH_REDIRECT_URI=$(curl -sf -H 'Metadata-Flavor: Google' "$MD/xeno-x-oauth-redirect" || true)
+      PROJECT=$(curl -sf -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/project/project-id)
+
+      # Authenticate to Artifact Registry with the VM's own identity. Under
+      # systemd HOME is unset and /root is read-only on COS, so the docker
+      # config lives under the writable /var/lib/xeno.
+      export DOCKER_CONFIG=/var/lib/xeno/docker
+      mkdir -p "$DOCKER_CONFIG"
+      TOKEN_URL=http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token
+      TOKEN=$(curl -sf -H 'Metadata-Flavor: Google' "$TOKEN_URL" | grep -o '"access_token":"[^"]*"' | cut -d'"' -f4)
+      if [ -z "$TOKEN" ]; then echo "no access token from metadata server" >&2; exit 1; fi
+      echo "$TOKEN" | docker login -u oauth2accesstoken --password-stdin https://us-central1-docker.pkg.dev >/dev/null
+      docker network inspect xeno >/dev/null 2>&1 || docker network create xeno
+      docker pull "$IMAGE"
+
+      docker rm -f xeno-api >/dev/null 2>&1 || true
+      docker run -d --name xeno-api --restart=always --network xeno \
+        --log-driver=json-file --log-opt max-size=20m --log-opt max-file=3 \
+        --memory=640m \
+        -e NODE_ENV=production \
+        -e PORT=3002 \
+        -e HOST=0.0.0.0 \
+        -e LOG_LEVEL=info \
+        -e MACHINE_ID="vm-$(hostname)" \
+        -e FIREBASE_PROJECT_ID="$PROJECT" \
+        -e GSM_SECRETS="$GSM_SECRETS" \
+        -e PROXY_MODE="$PROXY_MODE" \
+        -e DM_DEFAULT_WINDOW_START="$DM_WINDOW_START" \
+        -e DM_DEFAULT_WINDOW_END="$DM_WINDOW_END" \
+        -e PROXY_MAX_ACCOUNTS=1 \
+        -e XENO_IMAGE="$IMAGE" \
+        -e GOOGLE_OAUTH_CLIENT_ID="$GOOGLE_CLIENT_ID" \
+        -e X_OAUTH_CLIENT_ID="$X_OAUTH_CLIENT_ID" \
+        -e X_OAUTH_REDIRECT_URI="${X_OAUTH_REDIRECT_URI:-https://$PUBLIC_HOST/oauth/x/callback}" \
+        -e NODE_OPTIONS=--max-old-space-size=384 \
+        "$IMAGE"
+
+      # Caddy only needs (re)creating when the hostname changes.
+      mkdir -p /var/lib/xeno/caddy
+      printf '%s {\n  reverse_proxy xeno-api:3002\n}\n' "$PUBLIC_HOST" > /var/lib/xeno/Caddyfile
+      if ! docker ps --format '{{.Names}}' | grep -q '^caddy$'; then
+        docker rm -f caddy >/dev/null 2>&1 || true
+        docker run -d --name caddy --restart=always --network xeno \
+          -p 80:80 -p 443:443 \
+          -v /var/lib/xeno/Caddyfile:/etc/caddy/Caddyfile:ro \
+          -v /var/lib/xeno/caddy:/data \
+          caddy:2
+      else
+        docker exec caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || docker restart caddy
+      fi
+      docker image prune -f >/dev/null 2>&1 || true
+      echo "running $IMAGE behind https://$PUBLIC_HOST"
+
+  - path: /var/lib/xeno/watch.sh
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      # Long-poll the metadata server for a new xeno-image value and roll it.
+      MD=http://metadata.google.internal/computeMetadata/v1/instance/attributes/xeno-image
+      current=$(curl -sf -H 'Metadata-Flavor: Google' "$MD" || true)
+      while true; do
+        next=$(curl -sf -H 'Metadata-Flavor: Google' "$MD?wait_for_change=true&timeout_sec=600" || true)
+        if [ -n "$next" ] && [ "$next" != "$current" ]; then
+          echo "xeno-image changed: $current -> $next"
+          if /bin/bash /var/lib/xeno/update.sh; then
+            current=$next
+          else
+            echo "update failed; will retry on next change or in 60s"
+            sleep 60
+            current=""
+          fi
+        fi
+        sleep 2
+      done
+
+  - path: /etc/systemd/system/xeno.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Xeno API containers (initial start)
+      After=docker.service network-online.target
+      Wants=docker.service network-online.target
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/bin/bash /var/lib/xeno/update.sh
+      Restart=on-failure
+      RestartSec=30
+
+      [Install]
+      WantedBy=multi-user.target
+
+  - path: /etc/systemd/system/xeno-watch.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Xeno image watcher (rolls on metadata change)
+      After=docker.service network-online.target xeno.service
+      Wants=docker.service network-online.target
+
+      [Service]
+      Type=simple
+      ExecStart=/bin/bash /var/lib/xeno/watch.sh
+      Restart=always
+      RestartSec=10
+
+      [Install]
+      WantedBy=multi-user.target
+
+runcmd:
+  - systemctl daemon-reload
+  - systemctl enable xeno.service xeno-watch.service
+  - systemctl restart xeno.service
+  - systemctl restart xeno-watch.service

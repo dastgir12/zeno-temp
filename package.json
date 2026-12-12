@@ -1,0 +1,36 @@
+{
+  "name": "xeno-api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Xeno: headless X/Twitter automation API (DM send, inbox sync, follow, lead scraping)",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace @xeno/x-client && npm run build --workspace @xeno/api",
+    "test": "npm run build --workspace @xeno/x-client && vitest run",
+    "test:watch": "vitest",
+    "typecheck": "npm run build --workspace @xeno/x-client && npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "dev": "npm run dev --workspace @xeno/api",
+    "dev:dashboard": "npm run dev --workspace @xeno/dashboard",
+    "emulator": "npx firebase-tools emulators:start --only firestore,auth --project demo-xeno --import=./.firebase/emulator-data --export-on-exit=./.firebase/emulator-data",
+    "build:dashboard": "npm run build --workspace @xeno/dashboard",
+    "start": "npm run start --workspace @xeno/api",
+    "test:emulator": "npm run build --workspace @xeno/x-client && firebase emulators:exec --only firestore --project demo-xeno \"vitest run\""
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.30.0",
+    "@types/node": "^22.15.0",
+    "eslint": "^9.30.0",
+    "typescript": "^5.8.0",
+    "typescript-eslint": "^8.35.0",
+    "vitest": "^3.2.4"
+  },
+  "dependencies": {
+    "firebase": "^13.5.0"
+  }
+}

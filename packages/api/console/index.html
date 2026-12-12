@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Xeno console</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">Xeno <span class="muted">console</span></div>
+    <nav id="nav" hidden>
+      <button data-view="keys" class="navbtn active">API keys</button>
+      <button data-view="demo" class="navbtn">Demo</button>
+    </nav>
+    <div id="who" class="who" hidden>
+      <span id="who-email"></span>
+      <button id="signout" class="link">Sign out</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="view-signin" class="card center">
+      <h1>Sign in</h1>
+      <p id="signin-domain" class="muted"></p>
+      <div id="gsi-button"></div>
+      <p id="signin-unconfigured" class="warn" hidden>
+        Google sign-in is not configured on this server yet. Set <code>GOOGLE_OAUTH_CLIENT_ID</code>.
+      </p>
+      <button id="dev-signin" class="btn" hidden></button>
+      <p id="signin-error" class="error" hidden></p>
+      <button id="signin-retry" class="btn ghost" hidden>Retry</button>
+    </section>
+
+    <section id="view-keys" hidden>
+      <div class="row">
+        <div class="card grow">
+          <h2>Tenants</h2>
+          <div class="toolbar">
+            <select id="tenant-select"></select>
+            <button id="tenant-refresh" class="btn small">Refresh</button>
+          </div>
+          <form id="tenant-create" class="inline">
+            <input name="name" placeholder="New tenant name" required>
+            <select name="plan">
+              <option value="internal">internal</option>
+              <option value="starter" selected>starter</option>
+              <option value="pro">pro</option>
+            </select>
+            <button class="btn">Create tenant</button>
+          </form>
+          <div id="tenant-meta" class="meta"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Keys for <span id="keys-tenant-name">…</span></h2>
+        <form id="key-create" class="inline">
+          <input name="label" placeholder="Label (e.g. production)" maxlength="80">
+          <span class="scopes" id="scope-boxes"></span>
+          <button class="btn">Create key</button>
+        </form>
+        <div class="table-wrap">
+        <table id="keys-table">
+          <thead><tr><th>Prefix</th><th>Label</th><th>Scopes</th><th>Created</th><th>Last used</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-demo" hidden>
+      <div class="card">
+        <h2>Demo key</h2>
+        <p class="muted">Every call on this page goes to the public API at <code>/v1</code> with this key, exactly as a customer would.</p>
+        <div class="toolbar">
+          <input id="demo-key" placeholder="xeno_live_…" size="48">
+          <button id="demo-key-check" class="btn small">Check</button>
+          <span id="demo-me" class="meta"></span>
+        </div>
+      </div>
+
+      <p id="demo-hint" class="banner" hidden></p>
+
+      <div class="row">
+        <div class="card grow gate-key">
+          <h2>1. Connect an X account</h2>
+          <div class="tabs">
+            <button class="tab active" data-tab="extension">Use the extension</button>
+            <button class="tab" data-tab="cookies">Paste cookies</button>
+            <button class="tab" data-tab="login">Password (deprecated)</button>
+          </div>
+          <div id="extension-panel" class="stack">
+            <p class="meta">Connect your account in one click with the browser extension. Three quick steps, each checks itself.</p>
+            <ol class="checklist">
+              <li class="cl-step" id="step-install">
+                <div class="cl-row"><span class="cl-badge" id="badge-install"></span><span class="cl-title">Install the connector extension</span></div>
+                <div class="cl-detail" id="detail-install" hidden>
+                  <a class="btn" id="ext-store" href="#" target="_blank" rel="noopener" hidden>Add to Chrome</a>
+                  <div id="ext-devsteps">
+                    <p class="meta">It isn't in the Chrome Web Store yet, so install it the developer way (one time):</p>
+                    <ol class="substeps">
+                      <li>Paste this into a new tab's address bar (Chrome won't let a page open it for you):
+                        <span class="copyrow inline"><code>chrome://extensions</code><button type="button" class="btn small ghost" data-copy-text="chrome://extensions">Copy</button></span>
+                      </li>
+                      <li>Turn on <b>Developer mode</b> (top-right)</li>
+                      <li>Click <b>Load unpacked</b> and choose your Xeno <code>extension</code> folder</li>
+                    </ol>
+                  </div>
+                  <button type="button" class="btn" id="ext-recheck-install">I've installed it — reload and check</button>
+                </div>
+              </li>
+              <li class="cl-step" id="step-signin">
+                <div class="cl-row"><span class="cl-badge" id="badge-signin"></span><span class="cl-title">Sign in to X in this browser</span></div>
+                <div class="cl-detail" id="detail-signin" hidden>
+                  <p class="meta">Open x.com and sign in with the account you want to connect, then check again.</p>
+                  <span class="row-actions">
+                    <a class="btn small ghost" href="https://x.com/login" target="_blank" rel="noopener">Open x.com</a>
+                    <button type="button" class="btn small" id="ext-recheck-signin">Check again</button>
+                  </span>
+                </div>
+              </li>
+              <li class="cl-step" id="step-connect">
+                <div class="cl-row"><span class="cl-badge" id="badge-connect"></span><span class="cl-title">Connect your account</span></div>
+                <div class="cl-detail" id="detail-connect" hidden>
+                  <span class="row-actions">
+                    <button type="button" class="btn" id="ext-connect">Connect this account</button>
+                    <span id="ext-connect-status" class="meta"></span>
+                  </span>
+                </div>
+              </li>
+            </ol>
+            <details id="ext-advanced">
+              <summary class="meta">Extension installed but not detected? Configure it manually</summary>
+              <div class="stack">
+                <p class="meta">Open the extension popup and paste these under <b>X / Twitter</b>, then reload this page.</p>
+                <label class="field">Backend URL
+                  <span class="copyrow"><input id="ext-url" readonly><button type="button" class="btn small ghost" data-copy="ext-url">Copy</button></span>
+                </label>
+                <label class="field">API key
+                  <span class="copyrow"><input id="ext-key" readonly><button type="button" class="btn small ghost" data-copy="ext-key">Copy</button></span>
+                </label>
+              </div>
+            </details>
+          </div>
+          <form id="login-form" class="stack" hidden>
+            <p class="warn">Deprecated. X refuses this flow to anything that is not a real browser, so it fails for every account. Use cookie import.</p>
+            <input name="username" placeholder="X username, email or phone" required>
+            <input name="password" type="password" placeholder="Password" required>
+            <input name="totpSecret" placeholder="Authenticator secret (optional, answers 2FA automatically)">
+            <input name="email" placeholder="Email on the account (optional)">
+            <input name="country" placeholder="Country code, e.g. AU (optional, defaults to what X reports)" maxlength="2">
+            <button class="btn">Log in</button>
+          </form>
+          <form id="challenge-form" class="stack" hidden>
+            <p id="challenge-prompt" class="warn"></p>
+            <input name="answer" placeholder="Code or identifier" required>
+            <button class="btn">Answer</button>
+          </form>
+          <form id="cookies-form" class="stack" hidden>
+            <p class="meta">Paste your x.com cookies exactly as copied. Either the raw Cookie header from DevTools (Network tab, any x.com request, copy the Cookie request header) or the Cookie-Editor export (Export, then Export as JSON). Nothing needs picking out; the server finds what it needs and keeps the whole jar, which is what gets past X's bot checks.</p>
+            <textarea name="cookies" placeholder='auth_token=…; ct0=…; twid=…; guest_id=…   (or the Cookie-Editor JSON)' rows="5" required></textarea>
+            <input name="country" placeholder="Country code, e.g. AU (optional)" maxlength="2">
+            <input name="timezone" placeholder="Time zone, e.g. Australia/Sydney (optional, defaults to the country's)">
+            <button class="btn">Import</button>
+          </form>
+          <div id="connect-result" class="meta"></div>
+        </div>
+
+        <div class="card grow gate-key">
+          <h2>Accounts</h2>
+          <div class="toolbar"><button id="accounts-refresh" class="btn small">Refresh</button></div>
+          <div class="table-wrap">
+          <table id="accounts-table">
+            <thead><tr><th>Handle</th><th>Status</th><th>Country</th><th>DM hours</th><th>DMs today</th><th></th></tr></thead>
+            <tbody></tbody>
+          </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="card grow gate-account">
+          <h2>2. Send a DM</h2>
+          <p class="warn">Although you can DM many people in a single blast, doing so can get the account rate-limited or banned by X. Message people who expect to hear from you, and use this appropriately.</p>
+          <form id="dm-form" class="stack">
+            <select name="accountId" class="account-select" required></select>
+            <p id="dm-premium-note" class="meta" hidden></p>
+            <div id="dm-source-row" class="field" hidden>
+              <label>Whose followers to list (any @handle; blank = this account's own followers)</label>
+              <input id="dm-source" placeholder="@handle">
+            </div>
+            <div id="dm-followers-row" class="row-actions">
+              <button type="button" id="dm-load-followers" class="btn small ghost">Load who can receive a DM</button>
+              <span id="dm-rcpt-status" class="meta"></span>
+            </div>
+            <select id="dm-recipient"><option value="">Load followers, then choose a recipient…</option></select>
+            <input id="dm-recipient-manual" placeholder="@handle or numeric id" hidden>
+            <button type="button" id="dm-manual-toggle" class="link dm-toggle">Type a handle manually instead</button>
+            <textarea name="text" placeholder="Message" rows="3" required></textarea>
+            <button class="btn">Queue DM</button>
+          </form>
+          <pre id="dm-job" class="job"></pre>
+        </div>
+
+        <div class="card grow gate-account">
+          <h2>3. Read the inbox</h2>
+          <form id="inbox-form" class="inline">
+            <select name="accountId" class="account-select" required></select>
+            <select name="kind"><option value="trusted">inbox</option><option value="untrusted">message requests</option></select>
+            <button class="btn">Load</button>
+          </form>
+          <div id="inbox-list" class="list"></div>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="card grow gate-account">
+          <h2>4. Scrape leads</h2>
+          <form id="scrape-form" class="inline">
+            <select name="accountId" class="account-select" required></select>
+            <select name="kind">
+              <option value="followers">followers of</option>
+              <option value="following">accounts followed by</option>
+              <option value="search">people search</option>
+              <option value="repliers">repliers to tweet id</option>
+              <option value="community">community members</option>
+            </select>
+            <input name="target" placeholder="target" required>
+            <input name="maxLeads" type="number" value="50" min="1" max="5000" size="6">
+            <button class="btn">Queue scrape</button>
+          </form>
+          <pre id="scrape-job" class="job"></pre>
+          <div class="table-wrap" id="leads-wrap" hidden>
+          <table id="leads-table">
+            <thead><tr><th>Handle</th><th>Name</th><th>Followers</th><th>DM open</th></tr></thead>
+            <tbody></tbody>
+          </table>
+          </div>
+        </div>
+
+        <div class="card grow gate-account">
+          <h2>5. Post a tweet <span class="muted">(official API)</span></h2>
+          <p class="meta">Posting uses X's official API, not cookies. The account owner authorizes once; there is no proxy or ban risk. Cold outbound DMs are not part of this and remain against X's rules.</p>
+          <form id="tweet-form" class="stack">
+            <div class="toolbar">
+              <select name="accountId" class="account-select" required></select>
+              <button type="button" id="tweet-authorize" class="btn small ghost">Connect for posting</button>
+            </div>
+            <p id="tweet-authnote" class="meta" hidden></p>
+            <div id="tweet-compose" class="stack">
+              <textarea name="text" placeholder="What's happening?" rows="3" maxlength="25000"></textarea>
+              <div class="toolbar">
+                <input name="scheduledAt" type="datetime-local">
+                <button class="btn">Post</button>
+              </div>
+            </div>
+          </form>
+          <pre id="tweet-job" class="job"></pre>
+        </div>
+      </div>
+
+      <details class="card gate-account" id="jobs-panel">
+        <summary>Job log <span class="muted">— technical activity, most people can ignore this</span></summary>
+        <div class="toolbar"><button id="jobs-refresh" class="btn small">Refresh</button></div>
+        <div class="table-wrap">
+        <table id="jobs-table">
+          <thead><tr><th>Type</th><th>Account</th><th>Status</th><th>Attempts</th><th>Created</th><th>Result / error</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <div id="modal" class="modal" hidden>
+    <div class="modal-body">
+      <h3 id="modal-title"></h3>
+      <p id="modal-text"></p>
+      <div class="toolbar">
+        <code id="modal-secret" class="secret"></code>
+        <button id="modal-copy" class="btn small">Copy</button>
+        <button id="modal-demo" class="btn small">Use in demo</button>
+      </div>
+      <p class="muted">This is the only time the full key is shown.</p>
+      <button id="modal-close" class="btn">Done</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="./app.js"></script>
+</body>
+</html>
